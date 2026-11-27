@@ -5,13 +5,13 @@ using System.Windows.Forms;
 
 namespace YMH219_FlappyBird
 {
-    // KUŞ SINIFI (1. adımdakiyle aynı)
+    // ---------- OYUNCU (KUŞ) SINIFI ----------
     public class Bird
     {
-        public const int X = 100;
+        public const int X = 100;          // Kuş yatayda sabit
         public const int Size = 30;
-        private const float Gravity = 0.6f;
-        private const float JumpPower = -9f;
+        private const float Gravity = 0.6f;    // Yer çekimi
+        private const float JumpPower = -9f;   // Zıplama gücü
 
         public float Y { get; set; }
         public float Velocity { get; set; }
@@ -42,40 +42,38 @@ namespace YMH219_FlappyBird
         {
             g.FillEllipse(Brushes.Gold, Bounds);
             g.DrawEllipse(Pens.Black, Bounds);
-            g.FillEllipse(Brushes.Black, X + 20, (int)Y + 7, 5, 5);
-            g.FillRectangle(Brushes.OrangeRed, X + 27, (int)Y + 13, 8, 5);
+            g.FillEllipse(Brushes.Black, X + 20, (int)Y + 7, 5, 5);   // göz
+            g.FillRectangle(Brushes.OrangeRed, X + 27, (int)Y + 13, 8, 5); // gaga
         }
     }
 
-    // YENİ: BORU SINIFI (üst boru + alt boru = bir engel)
+    // ---------- ENGEL (BORU) SINIFI ----------
     public class Pipe
     {
         public const int Width = 60;
-
-        public int X { get; set; }            // borunun yatay konumu
-        public int GapY { get; set; }         // boşluğun üst kenarı
-        public int GapHeight { get; set; }    // boşluğun yüksekliği
+        public int X { get; set; }
+        public int GapY { get; set; }        // Boşluğun üst kenarı
+        public int GapHeight { get; set; }
+        public bool Passed { get; set; }
 
         public Pipe(int x, int gapY, int gapHeight)
         {
             X = x;
             GapY = gapY;
             GapHeight = gapHeight;
+            Passed = false;
         }
 
-        // Boruyu sola kaydırır
         public void Move(int speed)
         {
             X -= speed;
         }
 
-        // Üst boru dikdörtgeni (ekranın tepesinden boşluğa kadar)
         public Rectangle TopRect
         {
             get { return new Rectangle(X, 0, Width, GapY); }
         }
 
-        // Alt boru dikdörtgeni (boşluğun altından zemine kadar)
         public Rectangle BottomRect(int groundY)
         {
             int top = GapY + GapHeight;
@@ -84,28 +82,32 @@ namespace YMH219_FlappyBird
 
         public void Draw(Graphics g, int groundY)
         {
-            Rectangle top = TopRect;
-            Rectangle bottom = BottomRect(groundY);
-            g.FillRectangle(Brushes.ForestGreen, top);
-            g.DrawRectangle(Pens.DarkGreen, top);
-            g.FillRectangle(Brushes.ForestGreen, bottom);
-            g.DrawRectangle(Pens.DarkGreen, bottom);
+            g.FillRectangle(Brushes.ForestGreen, TopRect);
+            g.DrawRectangle(Pens.DarkGreen, TopRect);
+            Rectangle b = BottomRect(groundY);
+            g.FillRectangle(Brushes.ForestGreen, b);
+            g.DrawRectangle(Pens.DarkGreen, b);
         }
     }
 
+    // ---------- ANA FORM (OYUN YÖNETİMİ) ----------
     public partial class Form1 : Form
     {
-        private const int GroundHeight = 60;   // zemin yüksekliği
-        private const int PipeSpacing = 220;   // iki boru arası mesafe
-        private const int PipeCount = 3;       // ekranda kaç boru olsun
+        private const int GroundHeight = 60;
+        private const int PipeSpacing = 220;
+        private const int PipeCount = 3;
 
         private Bird bird;
         private List<Pipe> pipes;
         private System.Windows.Forms.Timer gameTimer;
+        private Button btnRestart;
         private Random rnd = new Random();
-        private int speed = 4;                 // boruların hızı
 
-        // Zeminin başladığı yüksekliği hesaplar
+        private int score;
+        private int speed;
+        private bool isGameOver;
+        private bool isStarted;
+
         private int GroundY
         {
             get { return ClientSize.Height - GroundHeight; }
@@ -115,31 +117,53 @@ namespace YMH219_FlappyBird
         {
             InitializeComponent();
 
+            // Pencere ayarları
             Text = "YMH219 - Flappy Bird";
             ClientSize = new Size(480, 640);
             FormBorderStyle = FormBorderStyle.FixedSingle;
             MaximizeBox = false;
             StartPosition = FormStartPosition.CenterScreen;
-            DoubleBuffered = true;
-            KeyPreview = true;
+            DoubleBuffered = true;   // titremeyi önler
+            KeyPreview = true;       // tuşları form yakalasın
             BackColor = Color.SkyBlue;
 
-            bird = new Bird(ClientSize.Height / 2 - 50);
+            // Yeni Oyun butonu
+            btnRestart = new Button();
+            btnRestart.Text = "Yeni Oyun (R)";
+            btnRestart.Size = new Size(110, 30);
+            btnRestart.Location = new Point(10, 10);
+            btnRestart.TabStop = false;
+            btnRestart.Click += (s, e) =>
+            {
+                NewGame();
+                ActiveControl = null; // odağı forma geri ver (Space çalışsın)
+            };
+            Controls.Add(btnRestart);
 
-            // Boruları oluştur: her biri bir öncekinden PipeSpacing kadar sağda
+            // Oyun döngüsü
+            gameTimer = new System.Windows.Forms.Timer();
+            gameTimer.Interval = 20; // ~50 FPS
+            gameTimer.Tick += GameLoop;
+
+            NewGame();
+            gameTimer.Start();
+        }
+
+        private void NewGame()
+        {
+            bird = new Bird(ClientSize.Height / 2 - 50);
             pipes = new List<Pipe>();
             for (int i = 0; i < PipeCount; i++)
             {
                 pipes.Add(CreatePipe(ClientSize.Width + 100 + i * PipeSpacing));
             }
-
-            gameTimer = new System.Windows.Forms.Timer();
-            gameTimer.Interval = 20;
-            gameTimer.Tick += GameLoop;
-            gameTimer.Start();
+            score = 0;
+            speed = 4;
+            isGameOver = false;
+            isStarted = false;
+            Invalidate();
         }
 
-        // Rastgele boşluk konumlu yeni boru üretir
         private Pipe CreatePipe(int x)
         {
             int gapHeight = 160;
@@ -149,54 +173,78 @@ namespace YMH219_FlappyBird
 
         private void GameLoop(object sender, EventArgs e)
         {
+            if (!isStarted || isGameOver)
+            {
+                Invalidate();
+                return;
+            }
+
             bird.Update();
 
-            // Boruları hareket ettir
             foreach (Pipe p in pipes)
             {
                 p.Move(speed);
+
+                // Skor: boruyu geçtiyse
+                if (!p.Passed && p.X + Pipe.Width < Bird.X)
+                {
+                    p.Passed = true;
+                    score++;
+                    // Her 5 skorda hız artsın
+                    if (score % 5 == 0) speed++;
+                }
+
+                // Çarpışma: boru
+                if (bird.Bounds.IntersectsWith(p.TopRect) ||
+                    bird.Bounds.IntersectsWith(p.BottomRect(GroundY)))
+                {
+                    GameOver();
+                }
             }
 
-            // Ekranın solundan tamamen çıkan boruyu en sağa taşı
+            // Ekran dışına çıkan boruyu yeniden konumlandır
             foreach (Pipe p in pipes)
             {
                 if (p.X + Pipe.Width < 0)
                 {
-                    // En sağdaki borunun konumunu bul
                     int maxX = 0;
-                    foreach (Pipe q in pipes)
-                    {
-                        if (q.X > maxX) maxX = q.X;
-                    }
-
+                    foreach (Pipe q in pipes) if (q.X > maxX) maxX = q.X;
                     Pipe yeni = CreatePipe(maxX + PipeSpacing);
                     p.X = yeni.X;
-                    p.GapY = yeni.GapY;   // yeni rastgele boşluk
+                    p.GapY = yeni.GapY;
+                    p.Passed = false;
                 }
             }
 
-            // Şimdilik: kuş zemine veya tavana çarpınca durur
-            if (bird.Y + Bird.Size > GroundY)
+            // Çarpışma: zemin veya tavan
+            if (bird.Y + Bird.Size >= GroundY || bird.Y < 0)
             {
-                bird.Y = GroundY - Bird.Size;
-                bird.Velocity = 0;
-            }
-            if (bird.Y < 0)
-            {
-                bird.Y = 0;
-                bird.Velocity = 0;
+                GameOver();
             }
 
             Invalidate();
         }
 
+        private void GameOver()
+        {
+            isGameOver = true;
+        }
+
         protected override void OnKeyDown(KeyEventArgs e)
         {
             base.OnKeyDown(e);
+
             if (e.KeyCode == Keys.Space || e.KeyCode == Keys.Up)
             {
+                if (isGameOver) return;
+                isStarted = true;
                 bird.Jump();
                 e.Handled = true;
+                e.SuppressKeyPress = true;
+            }
+            else if (e.KeyCode == Keys.R)
+            {
+                NewGame();
             }
         }
 
@@ -205,18 +253,47 @@ namespace YMH219_FlappyBird
             base.OnPaint(e);
             Graphics g = e.Graphics;
 
-            // Önce borular
-            foreach (Pipe p in pipes)
-            {
-                p.Draw(g, GroundY);
-            }
+            foreach (Pipe p in pipes) p.Draw(g, GroundY);
 
             // Zemin
             g.FillRectangle(Brushes.SandyBrown, 0, GroundY, ClientSize.Width, GroundHeight);
             g.DrawLine(Pens.SaddleBrown, 0, GroundY, ClientSize.Width, GroundY);
 
-            // En üstte kuş
             bird.Draw(g);
+
+            // Skor
+            using (Font big = new Font("Arial", 28, FontStyle.Bold))
+            {
+                string s = score.ToString();
+                SizeF size = g.MeasureString(s, big);
+                g.DrawString(s, big, Brushes.White, (ClientSize.Width - size.Width) / 2, 50);
+            }
+
+            using (Font small = new Font("Arial", 11, FontStyle.Bold))
+            {
+                g.DrawString("Hız: " + speed, small, Brushes.Black, ClientSize.Width - 80, 15);
+            }
+
+            // Bilgi yazıları
+            using (Font msg = new Font("Arial", 18, FontStyle.Bold))
+            {
+                if (!isStarted && !isGameOver)
+                {
+                    DrawCentered(g, "Başlamak için SPACE'e bas", msg, Brushes.Black, 300);
+                }
+                if (isGameOver)
+                {
+                    DrawCentered(g, "GAME OVER", new Font("Arial", 36, FontStyle.Bold), Brushes.Red, 230);
+                    DrawCentered(g, "Skor: " + score, msg, Brushes.Black, 295);
+                    DrawCentered(g, "Yeniden başlamak için R'ye bas", msg, Brushes.Black, 335);
+                }
+            }
+        }
+
+        private void DrawCentered(Graphics g, string text, Font font, Brush brush, int y)
+        {
+            SizeF size = g.MeasureString(text, font);
+            g.DrawString(text, font, brush, (ClientSize.Width - size.Width) / 2, y);
         }
     }
 }
